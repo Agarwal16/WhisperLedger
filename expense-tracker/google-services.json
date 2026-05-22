@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1064792050841",
+    "project_id": "whisperledger-94715",
+    "storage_bucket": "whisperledger-94715.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1064792050841:android:9e30d27d9f6aa2e4fe3c08",
+        "android_client_info": {
+          "package_name": "com.whisperledger.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDyWPFvO_MDqJbRdMjIv0WUJP4wO93dFnA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
