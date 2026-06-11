@@ -16,13 +16,17 @@ export default function TabLayout() {
         tabBarInactiveTintColor: colors.mutedForeground,
         headerShown: false,
         tabBarStyle: {
-          position: "absolute",
           backgroundColor: colors.card,
-          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopWidth: 1,
           borderTopColor: colors.border,
-          elevation: 0,
-          height: isIOS ? 80 : 60,
-          paddingBottom: isIOS ? 24 : 8,
+          height: isIOS ? 84 : 64,
+          paddingBottom: isIOS ? 28 : 10,
+          paddingTop: 10,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -3 },
+          shadowOpacity: colors.text === "#f8fafc" ? 0.2 : 0.05,
+          shadowRadius: 6,
+          elevation: 8,
         },
       }}
     >
@@ -45,14 +49,24 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="chatbot"
+        options={{
+          title: "Assistant",
+          tabBarIcon: ({ color, size }) => (
+            <Feather name="message-square" size={size ?? 22} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="analytics"
         options={{
-          title: "Analytics",
+          title: "Insights",
           tabBarIcon: ({ color, size }) => (
             <Feather name="bar-chart-2" size={size ?? 22} color={color} />
           ),
         }}
       />
+
       <Tabs.Screen
         name="profile"
         options={{

@@ -50,9 +50,21 @@ pnpm --filter @workspace/api-server run dev
 To start the Expo development server:
 
 ```bash
-pnpm --filter @workspace/expense-tracker run dev
+pnpm --filter whisperledger run dev
 ```
 *(Alternatively, you can navigate to `artifacts/expense-tracker` and run `npx expo start` for a standard Expo startup without the workspace environment variables).*
+
+To install a standalone Android build that opens without a laptop or Metro connection, use:
+
+```bash
+pnpm --filter whisperledger run android
+```
+
+If you need the hot-reload development client instead, use:
+
+```bash
+pnpm --filter whisperledger run android:dev
+```
 
 ## Firebase Daily Reminder (Cloud Function)
 

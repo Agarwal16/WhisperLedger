@@ -56,13 +56,13 @@ export default function CategoryBreakdownBar({ totals, totalSpend }: Props) {
       fontSize: 13,
       fontFamily: "Inter_500Medium",
       fontWeight: "500" as const,
-      color: "#374151",
+      color: colors.foreground,
       width: 90,
     },
     barTrack: {
       flex: 1,
       height: 8,
-      backgroundColor: "#f1f5f9",
+      backgroundColor: colors.muted,
       borderRadius: 4,
       overflow: "hidden",
     },
@@ -85,7 +85,7 @@ export default function CategoryBreakdownBar({ totals, totalSpend }: Props) {
         const pct = totalSpend > 0 ? c.total / totalSpend : 0;
         return (
           <View key={c.id} style={styles.row}>
-            <View style={[styles.iconWrap, { backgroundColor: c.lightColor }]}>
+            <View style={[styles.iconWrap, { backgroundColor: colors.text === "#f8fafc" ? `${c.color}1c` : c.lightColor }]}>
               <Feather name={c.icon as any} size={16} color={c.color} />
             </View>
             <Text style={styles.label} numberOfLines={1}>{c.label}</Text>
@@ -98,7 +98,7 @@ export default function CategoryBreakdownBar({ totals, totalSpend }: Props) {
               />
             </View>
             <Text style={[styles.amount, { color: c.color }]}>
-              ₹{c.total.toLocaleString("en-IN")}
+              ₹{Number(c.total || 0).toLocaleString("en-IN")}
             </Text>
           </View>
         );

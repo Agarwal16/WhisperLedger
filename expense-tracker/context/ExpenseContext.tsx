@@ -93,6 +93,7 @@ export interface Expense {
 interface ExpenseContextType {
   expenses: Expense[];
   addExpense: (expense: Omit<Expense, "id" | "createdAt">) => Promise<void>;
+  addMultipleExpenses: (newItems: Omit<Expense, "id" | "createdAt">[]) => Promise<void>;
   deleteExpense: (id: string) => Promise<void>;
   updateExpense: (id: string, updates: Partial<Omit<Expense, "id" | "createdAt">>) => Promise<void>;
   getExpensesForDate: (date: string) => Expense[];
@@ -106,11 +107,16 @@ interface ExpenseContextType {
 const ExpenseContext = createContext<ExpenseContextType | null>(null);
 
 export function ExpenseProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, isAuthReady } = useAuth();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    if (!isAuthReady) {
+      setIsLoading(true);
+      return;
+    }
+
     if (!user) {
       setExpenses([]);
       setIsLoading(false);
@@ -122,13 +128,45 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
       orderBy("createdAt", "desc")
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const loadedExpenses: Expense[] = [];
-      snapshot.forEach((doc) => {
-        loadedExpenses.push({ id: doc.id, ...doc.data() } as Expense);
-      });
-      setExpenses(loadedExpenses);
-      setIsLoading(false);
+    const normalizeDateStr = (dateStr: any) => {
+      if (!dateStr || typeof dateStr !== "string" || !dateStr.includes("-")) return dateStr;
+      const parts = dateStr.split("-");
+      if (parts.length !== 3) return dateStr;
+      return `${parts[0]}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
+    };
+
+    const unsubscribe = onSnapshot(q, {
+      next: (snapshot) => {
+        const loadedExpenses: Expense[] = [];
+        snapshot.forEach((doc) => {
+          const data = doc.data() as any;
+          loadedExpenses.push({
+            id: doc.id,
+            ...data,
+            date: normalizeDateStr(data.date || ""),
+          } as Expense);
+        });
+        setExpenses(loadedExpenses);
+        AsyncStorage.setItem(`@expenses_${user.uid}`, JSON.stringify(loadedExpenses)).catch(() => null);
+        setIsLoading(false);
+      },
+      error: async (err) => {
+        console.warn("⚠️ Firestore snapshot listener failed (likely permission-denied/offline). Falling back to local cache.", err);
+        try {
+          const cached = await AsyncStorage.getItem(`@expenses_${user.uid}`);
+          if (cached) {
+            const parsed = JSON.parse(cached) as Expense[];
+            const sanitized = parsed.map((e) => ({
+              ...e,
+              date: normalizeDateStr(e.date || ""),
+            }));
+            setExpenses(sanitized);
+          }
+        } catch (storageErr) {
+          console.error("Local storage read failed:", storageErr);
+        }
+        setIsLoading(false);
+      }
     });
 
     // SMS Auto-Sync Check
@@ -148,9 +186,6 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
             for (const e of parsedExpenses) {
               if (e.smsId) {
                 if (deletedIds.includes(e.smsId)) continue;
-                // Check if already in Firestore
-                // Note: using loadedExpenses from the snapshot is tricky here because it's local scope
-                // We'll use the 'expenses' state which might be slightly behind but usually fine
                 if (expenses.some((existing) => existing.smsId === e.smsId)) continue;
                 
                 await scheduleSMSApprovalNotification(e.amount, e.merchant, e.smsId);
@@ -166,26 +201,76 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     checkSMS();
 
     return unsubscribe;
-  }, [user]);
+  }, [user, isAuthReady]);
 
   const addExpense = useCallback(async (expense: Omit<Expense, "id" | "createdAt">) => {
     if (!user) return;
+    const localId = Math.random().toString(36).substring(2, 9);
+    const newExpense: Expense = { id: localId, ...expense, createdAt: Date.now() };
+    
+    // Optimistic UI Update
+    setExpenses((prev) => [newExpense, ...prev]);
+    
+    try {
+      const cached = await AsyncStorage.getItem(`@expenses_${user.uid}`);
+      const list = cached ? JSON.parse(cached) : [];
+      await AsyncStorage.setItem(`@expenses_${user.uid}`, JSON.stringify([newExpense, ...list]));
+    } catch (err) {
+      console.error("Local storage save failed:", err);
+    }
+
+    // Background Firestore Sync
     try {
       await addDoc(collection(db, `users/${user.uid}/expenses`), {
         ...expense,
-        createdAt: Date.now(),
+        createdAt: newExpense.createdAt,
       });
     } catch (e) {
-      console.error("Add Expense Error:", e);
+      console.warn("⚠️ Background Firestore Sync failed (offline or permission denied):", e);
+    }
+  }, [user]);
+
+  const addMultipleExpenses = useCallback(async (newItems: Omit<Expense, "id" | "createdAt">[]) => {
+    if (!user || newItems.length === 0) return;
+    const timestamp = Date.now();
+    const preparedItems = newItems.map((item, idx) => ({
+      id: Math.random().toString(36).substring(2, 9) + idx,
+      ...item,
+      createdAt: timestamp + idx,
+    }));
+
+    // Optimistic UI Update
+    setExpenses((prev) => [...preparedItems, ...prev]);
+
+    try {
+      const cached = await AsyncStorage.getItem(`@expenses_${user.uid}`);
+      const list = cached ? JSON.parse(cached) : [];
+      await AsyncStorage.setItem(`@expenses_${user.uid}`, JSON.stringify([...preparedItems, ...list]));
+    } catch (err) {
+      console.error("Local storage batch save failed:", err);
+    }
+
+    // Sync to Firestore in background
+    try {
+      const batchPromises = preparedItems.map(item => {
+        const { id, ...firebaseData } = item;
+        return addDoc(collection(db, `users/${user.uid}/expenses`), firebaseData);
+      });
+      await Promise.all(batchPromises);
+    } catch (e) {
+      console.warn("⚠️ Background Firestore Batch Sync failed:", e);
     }
   }, [user]);
 
   const deleteExpense = useCallback(async (id: string) => {
     if (!user) return;
+    
+    // Optimistic UI Update
+    setExpenses((prev) => prev.filter((e) => e.id !== id));
+    
     try {
       const expToDelete = expenses.find(e => e.id === id);
       if (expToDelete?.smsId) {
-        // Blacklist SMS ID locally to avoid re-sync
         const deletedStr = await AsyncStorage.getItem("@deleted_sms_ids");
         const deletedIds = deletedStr ? JSON.parse(deletedStr) : [];
         if (!deletedIds.includes(expToDelete.smsId)) {
@@ -193,18 +278,46 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
           await AsyncStorage.setItem("@deleted_sms_ids", JSON.stringify(deletedIds));
         }
       }
+      
+      const cached = await AsyncStorage.getItem(`@expenses_${user.uid}`);
+      if (cached) {
+        const list = JSON.parse(cached) as Expense[];
+        await AsyncStorage.setItem(`@expenses_${user.uid}`, JSON.stringify(list.filter(e => e.id !== id)));
+      }
+    } catch (e) {
+      console.error("Local storage deletion/blacklist failed:", e);
+    }
+
+    // Background Firestore Sync
+    try {
       await deleteDoc(doc(db, `users/${user.uid}/expenses`, id));
     } catch (e) {
-      console.error("Delete Expense Error:", e);
+      console.warn("⚠️ Background Firestore deletion failed:", e);
     }
   }, [user, expenses]);
 
   const updateExpense = useCallback(async (id: string, updates: Partial<Omit<Expense, "id" | "createdAt">>) => {
     if (!user) return;
+    
+    // Optimistic UI Update
+    setExpenses((prev) => prev.map((e) => e.id === id ? { ...e, ...updates } : e));
+    
+    try {
+      const cached = await AsyncStorage.getItem(`@expenses_${user.uid}`);
+      if (cached) {
+        const list = JSON.parse(cached) as Expense[];
+        const updatedList = list.map(e => e.id === id ? { ...e, ...updates } : e);
+        await AsyncStorage.setItem(`@expenses_${user.uid}`, JSON.stringify(updatedList));
+      }
+    } catch (e) {
+      console.error("Local storage update failed:", e);
+    }
+
+    // Background Firestore Sync
     try {
       await updateDoc(doc(db, `users/${user.uid}/expenses`, id), updates);
     } catch (e) {
-      console.error("Update Expense Error:", e);
+      console.warn("⚠️ Background Firestore update failed:", e);
     }
   }, [user]);
 
@@ -218,12 +331,12 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   }, [expenses]);
 
   const getTotalForDate = useCallback((date: string) => {
-    return expenses.filter((e) => e.date === date).reduce((sum, e) => sum + e.amount, 0);
+    return expenses.filter((e) => e.date === date).reduce((sum, e) => sum + Number(e.amount || 0), 0);
   }, [expenses]);
 
   const getTotalForMonth = useCallback((year: number, month: number) => {
     const prefix = `${year}-${String(month).padStart(2, "0")}`;
-    return expenses.filter((e) => e.date.startsWith(prefix)).reduce((sum, e) => sum + e.amount, 0);
+    return expenses.filter((e) => e.date.startsWith(prefix)).reduce((sum, e) => sum + Number(e.amount || 0), 0);
   }, [expenses]);
 
   const getCategoryTotalsForMonth = useCallback((year: number, month: number): Record<CategoryId, number> => {
@@ -231,7 +344,8 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     const result = {} as Record<CategoryId, number>;
     CATEGORIES.forEach((c) => { result[c.id] = 0; });
     expenses.filter((e) => e.date.startsWith(prefix)).forEach((e) => {
-      result[e.categoryId] = (result[e.categoryId] || 0) + e.amount;
+      const catId = CATEGORIES.some((c) => c.id === e.categoryId) ? e.categoryId : "other";
+      result[catId] = (result[catId] || 0) + Number(e.amount || 0);
     });
     return result;
   }, [expenses]);
@@ -241,6 +355,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
       value={{
         expenses,
         addExpense,
+        addMultipleExpenses,
         deleteExpense,
         updateExpense,
         getExpensesForDate,

@@ -12,7 +12,20 @@
           "package_name": "com.whisperledger.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1064792050841-6o95ku1g0u33rktaltl4ht02q8lqojaq.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.whisperledger.app",
+            "certificate_hash": "535795c7db959df5ec7b5c2f4deef9027c7c8e55"
+          }
+        },
+        {
+          "client_id": "1064792050841-amo41uudlpvmuoou362ijcktfe198hdr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDyWPFvO_MDqJbRdMjIv0WUJP4wO93dFnA"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1064792050841-amo41uudlpvmuoou362ijcktfe198hdr.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

@@ -1,10 +1,25 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { 
+  Alert, 
+  ScrollView, 
+  StyleSheet, 
+  Text, 
+  TouchableOpacity, 
+  View, 
+  Modal, 
+  TextInput, 
+  ActivityIndicator, 
+  KeyboardAvoidingView, 
+  Platform 
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 
+import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { db } from "@/lib/firebase";
 
 const FAQS = [
   {
@@ -54,10 +69,51 @@ function AccordionItem({ item, isExpanded, onPress }: { item: typeof FAQS[0], is
 export default function FAQScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  
   const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
 
-  const handleEmailSupport = () => {
-    Linking.openURL("mailto:agarwaltanmay401@gmail.com?subject=WhisperLedger Support Request");
+  const handleSubmitSupport = async () => {
+    if (!subject.trim() || !message.trim()) {
+      Alert.alert("Required Fields", "Please enter both a subject and details for your ticket.");
+      return;
+    }
+
+    if (!user) {
+      Alert.alert("Authentication Required", "Please log in to submit a support ticket.");
+      return;
+    }
+
+    setSending(true);
+    try {
+      await addDoc(collection(db, "support_cases"), {
+        userId: user.uid,
+        userEmail: user.email || "",
+        userName: user.name || "Valued User",
+        subject: subject.trim(),
+        message: message.trim(),
+        status: "received",
+        createdAt: serverTimestamp(),
+      });
+
+      setModalVisible(false);
+      setSubject("");
+      setMessage("");
+      
+      Alert.alert(
+        "Ticket Submitted Successfully",
+        "We have received your support request. Our team will review it and reply directly to your registered email address shortly."
+      );
+    } catch (e: any) {
+      console.warn("Support case submission failed:", e);
+      Alert.alert("Submission Error", "Could not submit support ticket: " + e.message);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -90,14 +146,85 @@ export default function FAQScreen() {
           </Text>
           <TouchableOpacity 
             style={[styles.emailBtn, { backgroundColor: colors.primary }]}
-            onPress={handleEmailSupport}
+            onPress={() => setModalVisible(true)}
             activeOpacity={0.8}
           >
-            <Feather name="mail" size={16} color="#fff" style={{ marginRight: 8 }} />
-            <Text style={styles.emailBtnText}>Email Support</Text>
+            <Feather name="message-square" size={16} color="#fff" style={{ marginRight: 8 }} />
+            <Text style={styles.emailBtnText}>Write Support Message</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {/* Support Composer Modal */}
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === "ios" ? "padding" : "height"} 
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalContent, { backgroundColor: colors.background, borderColor: colors.border }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.foreground }]}>New Support Ticket</Text>
+              <TouchableOpacity onPress={() => setModalVisible(false)}>
+                <Feather name="x" size={20} color={colors.foreground} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
+              <Text style={[styles.inputLabel, { color: colors.foreground }]}>Subject</Text>
+              <TextInput
+                style={[styles.textInput, { 
+                  color: colors.foreground, 
+                  borderColor: colors.border,
+                  backgroundColor: colors.muted 
+                }]}
+                placeholder="Brief summary of the issue..."
+                placeholderTextColor={colors.mutedForeground}
+                value={subject}
+                onChangeText={setSubject}
+                editable={!sending}
+              />
+
+              <Text style={[styles.inputLabel, { color: colors.foreground, marginTop: 16 }]}>Message Details</Text>
+              <TextInput
+                style={[styles.textInput, styles.textArea, { 
+                  color: colors.foreground, 
+                  borderColor: colors.border,
+                  backgroundColor: colors.muted 
+                }]}
+                placeholder="Please describe your issue or feedback in detail..."
+                placeholderTextColor={colors.mutedForeground}
+                value={message}
+                onChangeText={setMessage}
+                multiline={true}
+                numberOfLines={6}
+                textAlignVertical="top"
+                editable={!sending}
+              />
+
+              <TouchableOpacity
+                style={[styles.submitBtn, { backgroundColor: colors.primary }]}
+                onPress={handleSubmitSupport}
+                disabled={sending}
+                activeOpacity={0.8}
+              >
+                {sending ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Feather name="send" size={16} color="#fff" style={{ marginRight: 8 }} />
+                    <Text style={styles.submitBtnText}>Submit Ticket</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -181,6 +308,66 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   emailBtnText: {
+    color: "#fff",
+    fontSize: 15,
+    fontFamily: "Inter_600SemiBold",
+  },
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalContent: {
+    width: "100%",
+    maxWidth: 450,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: "center",
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+    marginBottom: 20,
+  },
+  modalTitle: {
+    fontSize: 19,
+    fontFamily: "Inter_600SemiBold",
+  },
+  inputLabel: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    marginBottom: 6,
+    alignSelf: "flex-start",
+  },
+  textInput: {
+    width: "100%",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    marginBottom: 16,
+  },
+  textArea: {
+    height: 120,
+  },
+  submitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    paddingVertical: 14,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  submitBtnText: {
     color: "#fff",
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",

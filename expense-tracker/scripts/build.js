@@ -67,10 +67,12 @@ function getDeploymentDomain() {
     return stripProtocol(process.env.EXPO_PUBLIC_DOMAIN);
   }
 
-  console.error(
-    "ERROR: No deployment domain found. Set REPLIT_INTERNAL_APP_DOMAIN, REPLIT_DEV_DOMAIN, or EXPO_PUBLIC_DOMAIN",
+  const port = process.env.PORT || "3000";
+  console.warn(
+    `WARNING: No deployment domain found. Falling back to localhost:${port}. ` +
+      "To customize, set REPLIT_INTERNAL_APP_DOMAIN, REPLIT_DEV_DOMAIN, or EXPO_PUBLIC_DOMAIN",
   );
-  process.exit(1);
+  return `localhost:${port}`;
 }
 
 function prepareDirectories(timestamp) {
@@ -146,8 +148,9 @@ async function startMetro(expoPublicDomain, expoPublicReplId) {
     console.log(`Setting EXPO_PUBLIC_REPL_ID=${expoPublicReplId}`);
   }
 
+  const spawnCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   metroProcess = spawn(
-    "pnpm",
+    spawnCmd,
     [
       "exec",
       "expo",
@@ -161,6 +164,7 @@ async function startMetro(expoPublicDomain, expoPublicReplId) {
       detached: false,
       cwd: projectRoot,
       env,
+      shell: process.platform === "win32" ? true : false,
     },
   );
 
@@ -512,7 +516,8 @@ async function main() {
 
   const domain = getDeploymentDomain();
   const expoPublicReplId = getExpoPublicReplId();
-  const baseUrl = `https://${domain}`;
+  const isLocal = domain.startsWith("localhost") || domain.startsWith("127.0.0.1");
+  const baseUrl = `${isLocal ? "http" : "https"}://${domain}`;
   const timestamp = `${Date.now()}-${process.pid}`;
 
   prepareDirectories(timestamp);

@@ -1,5 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { safeHaptics } from "@/utils/haptics";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -26,9 +27,20 @@ function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function isFutureISODate(value: string) {
+function normalizeISODate(value: any) {
+  if (!value || typeof value !== "string") return todayISO();
   const normalized = value.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return false;
+  const parts = normalized.split("-");
+  if (parts.length !== 3) return todayISO();
+  const y = parts[0];
+  const m = parts[1].padStart(2, "0");
+  const d = parts[2].padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isFutureISODate(value: any) {
+  if (!value || typeof value !== "string") return false;
+  const normalized = normalizeISODate(value);
   return normalized > todayISO();
 }
 
@@ -53,35 +65,46 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
 
   const [amount, setAmount] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>("groceries");
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>("none");
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>("upi");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(todayISO());
   const [saving, setSaving] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-
   const amountRef = useRef<TextInput>(null);
+  const scrollViewRef = useRef<ScrollView>(null);
   const slideAnim = useRef(new Animated.Value(400)).current;
+
+  // Animated keyboard padding values for buttery smooth transitions!
+  const keyboardPaddingAnim = useRef(new Animated.Value(24)).current;
+  const sheetPaddingAnim = useRef(new Animated.Value(insets.bottom + 20)).current;
+
+  useEffect(() => {
+    // Keep initial padding synced if safe area inset changes dynamically
+    if (keyboardHeight === 0) {
+      sheetPaddingAnim.setValue(insets.bottom + 20);
+    }
+  }, [insets.bottom]);
 
   useEffect(() => {
     if (visible) {
       setShowCalendar(false);
       if (editExpense) {
-        setAmount(editExpense.amount.toString());
-        setSelectedCategory(editExpense.categoryId);
-        setPaymentMode(editExpense.paymentMode || "none");
-        setNote(editExpense.note);
-        setDate(editExpense.date);
+        setAmount(editExpense.amount ? editExpense.amount.toString() : "");
+        setSelectedCategory(editExpense.categoryId || "groceries");
+        setPaymentMode(editExpense.paymentMode || "upi");
+        setNote(editExpense.note || "");
+        setDate(editExpense.date || todayISO());
       } else {
         setAmount("");
         setSelectedCategory("groceries");
-        setPaymentMode("none");
+        setPaymentMode("upi");
         setNote("");
         setDate(defaultDate || todayISO());
       }
       Animated.spring(slideAnim, {
         toValue: 0,
-        useNativeDriver: true,
+        useNativeDriver: false,
         damping: 22,
         stiffness: 160,
       }).start();
@@ -90,7 +113,7 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
       Animated.timing(slideAnim, {
         toValue: 400,
         duration: 220,
-        useNativeDriver: true,
+        useNativeDriver: false,
       }).start();
     }
   }, [visible, editExpense, defaultDate]);
@@ -100,23 +123,52 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      setKeyboardHeight(e.endCoordinates?.height || 0);
+      const height = e.endCoordinates?.height || 0;
+      setKeyboardHeight(height);
+      
+      Animated.parallel([
+        Animated.timing(keyboardPaddingAnim, {
+          toValue: height - 20,
+          duration: Platform.OS === "ios" ? e.duration : 250,
+          useNativeDriver: false,
+        }),
+        Animated.timing(sheetPaddingAnim, {
+          toValue: 8,
+          duration: Platform.OS === "ios" ? e.duration : 250,
+          useNativeDriver: false,
+        })
+      ]).start();
     });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
+
+    const hideSub = Keyboard.addListener(hideEvent, (e) => {
       setKeyboardHeight(0);
+      
+      Animated.parallel([
+        Animated.timing(keyboardPaddingAnim, {
+          toValue: 24,
+          duration: Platform.OS === "ios" ? e.duration : 200,
+          useNativeDriver: false,
+        }),
+        Animated.timing(sheetPaddingAnim, {
+          toValue: insets.bottom + 20,
+          duration: Platform.OS === "ios" ? e.duration : 200,
+          useNativeDriver: false,
+        })
+      ]).start();
     });
 
     return () => {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [insets.bottom]);
 
   const handleSave = useCallback(async () => {
     const parsed = parseFloat(amount);
     if (!parsed || parsed <= 0 || isFutureISODate(date)) return;
     setSaving(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    safeHaptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const normalizedDate = normalizeISODate(date);
     try {
       if (editExpense) {
         await updateExpense(editExpense.id, {
@@ -124,7 +176,7 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
           categoryId: selectedCategory,
           paymentMode,
           note: note.trim(),
-          date,
+          date: normalizedDate,
         });
       } else {
         await addExpense({
@@ -132,16 +184,16 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
           categoryId: selectedCategory,
           paymentMode,
           note: note.trim(),
-          date,
+          date: normalizedDate,
         });
       }
       onClose();
     } finally {
       setSaving(false);
     }
-  }, [amount, selectedCategory, note, date, editExpense, addExpense, updateExpense, onClose]);
+  }, [amount, selectedCategory, paymentMode, note, date, editExpense, addExpense, updateExpense, onClose]);
 
-  const selectedCat = CATEGORIES.find((c) => c.id === selectedCategory)!;
+  const selectedCat = CATEGORIES.find((c) => c.id === selectedCategory) || CATEGORIES.find((c) => c.id === "other")!;
 
   const styles = StyleSheet.create({
     overlay: {
@@ -153,8 +205,10 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
       backgroundColor: colors.card,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
-      paddingBottom: insets.bottom + 20,
       maxHeight: "92%",
+      borderWidth: colors.text === "#f8fafc" ? 1.5 : 0,
+      borderColor: "rgba(99, 102, 241, 0.2)",
+      borderBottomWidth: 0,
     },
     handle: {
       width: 40,
@@ -314,10 +368,10 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
       <Pressable style={styles.overlay} onPress={() => { Keyboard.dismiss(); onClose(); }}>
         <KeyboardAvoidingView
           style={{ flex: 1, justifyContent: "flex-end" }}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 24}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 0}
         >
-          <Animated.View style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}>
+          <Animated.View style={[styles.sheet, { transform: [{ translateY: slideAnim }], paddingBottom: sheetPaddingAnim }]}>
             <Pressable style={{ flexShrink: 1 }} onPress={(e) => e.stopPropagation()}>
 
               <View style={styles.handle} />
@@ -337,16 +391,26 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                 </TouchableOpacity>
               </View>
 
-              <ScrollView
+              <Animated.ScrollView
+                ref={scrollViewRef as any}
                 style={{ flexShrink: 1 }}
-                contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboardHeight > 0 ? keyboardHeight + 20 : 4 }]}
+                contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboardPaddingAnim }]}
                 showsVerticalScrollIndicator={true}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-                automaticallyAdjustKeyboardInsets
               >
                 {/* Amount */}
-                <View style={styles.amountRow}>
+                <View style={[
+                  styles.amountRow,
+                  colors.text === "#f8fafc" && {
+                    borderColor: `${selectedCat.color}50`,
+                    borderWidth: 1.5,
+                    shadowColor: selectedCat.color,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.15,
+                    shadowRadius: 6,
+                  }
+                ]}>
                   <Text style={styles.currency}>₹</Text>
                   <TextInput
                     ref={amountRef}
@@ -372,7 +436,7 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                         style={styles.categoryCell}
                         onPress={() => {
                           setSelectedCategory(c.id);
-                          Haptics.selectionAsync();
+                          safeHaptics.selectionAsync();
                         }}
                         activeOpacity={0.75}
                       >
@@ -420,7 +484,7 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                         { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border },
                         paymentMode === mode && { backgroundColor: colors.primary, borderColor: colors.primary }
                       ]}
-                      onPress={() => { setPaymentMode(mode); Haptics.selectionAsync(); }}
+                      onPress={() => { setPaymentMode(mode); safeHaptics.selectionAsync(); }}
                     >
                       <Text style={[
                         { fontSize: 12, fontFamily: "Inter_500Medium", color: colors.foreground, textTransform: "capitalize" },
@@ -442,6 +506,11 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                   placeholderTextColor={colors.mutedForeground}
                   returnKeyType="done"
                   onSubmitEditing={Keyboard.dismiss}
+                  onFocus={() => {
+                    setTimeout(() => {
+                      scrollViewRef.current?.scrollToEnd({ animated: true });
+                    }, 180);
+                  }}
                 />
 
                 {/* Date */}
@@ -465,7 +534,12 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                     placeholderTextColor={colors.mutedForeground}
                     returnKeyType="done"
                     onSubmitEditing={Keyboard.dismiss}
-                    onFocus={() => setShowCalendar(false)}
+                    onFocus={() => {
+                      setShowCalendar(false);
+                      setTimeout(() => {
+                        scrollViewRef.current?.scrollToEnd({ animated: true });
+                      }, 180);
+                    }}
                     onBlur={() => {
                       if (isFutureISODate(date)) setDate(todayISO());
                     }}
@@ -481,7 +555,7 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                     getTotalForDate={getTotalForDate}
                   />
                 )}
-              </ScrollView>
+              </Animated.ScrollView>
 
               {/* Save Button */}
               <TouchableOpacity
@@ -490,7 +564,7 @@ export default function AddExpenseModal({ visible, onClose, defaultDate, editExp
                   {
                     backgroundColor: selectedCat.color,
                     opacity: saving || !amount || isFutureISODate(date) ? 0.5 : 1,
-                    marginBottom: Platform.OS === "android" && keyboardHeight > 0 ? keyboardHeight + 10 : 10,
+                    marginBottom: Platform.OS === "ios" && keyboardHeight > 0 ? 10 : 14,
                   },
                 ]}
                 onPress={handleSave}

@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
 import { Platform } from "react-native";
-import { collection, doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, setDoc } from "firebase/firestore";
 
 import { db } from "@/lib/firebase";
 
@@ -15,7 +15,19 @@ export enum SMSAction {
   DISCARD = "discard",
 }
 
+function getNotificationsModule() {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require("expo-notifications");
+  } catch {
+    return null;
+  }
+}
+
 export async function setupNotifications() {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return;
+
   await Notifications.setNotificationCategoryAsync(SMS_APPROVAL_CATEGORY, [
     {
       identifier: SMSAction.APPROVE,
@@ -36,10 +48,20 @@ export async function setupNotifications() {
       vibrationPattern: [0, 250, 250, 250],
       lightColor: "#4f46e5",
     });
+    await Notifications.setNotificationChannelAsync("budget_alerts", {
+      name: "Budget Alerts",
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 300, 200, 300],
+      lightColor: "#f59e0b",
+      description: "Alerts when you approach or exceed a category budget limit",
+    });
   }
 }
 
 export async function requestNotificationPermissions() {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return false;
+
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
   if (existingStatus !== "granted") {
@@ -50,6 +72,9 @@ export async function requestNotificationPermissions() {
 }
 
 export async function scheduleSMSApprovalNotification(amount: number, merchant: string, smsId: string) {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return;
+
   await Notifications.scheduleNotificationAsync({
     content: {
       title: "New Transaction Detected",
@@ -62,6 +87,9 @@ export async function scheduleSMSApprovalNotification(amount: number, merchant: 
 }
 
 export async function scheduleDailyExpenseReminder(hour: number, minute: number) {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return null;
+
   const existingId = await AsyncStorage.getItem(DAILY_REMINDER_NOTIFICATION_ID_KEY);
   if (existingId) {
     await Notifications.cancelScheduledNotificationAsync(existingId).catch(() => null);
@@ -106,8 +134,56 @@ export async function logUserNotification(params: {
       notificationType: params.notificationType,
       data: params.data || {},
       read: params.read ?? false,
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     },
     { merge: true }
   );
+}
+
+/**
+ * Sends a push notification when a budget threshold is crossed.
+ * Called automatically by BudgetContext when spending hits 50%, 80%, or 100%.
+ */
+export async function sendBudgetAlert(
+  categoryName: string,
+  percentage: number,
+  remaining: number,
+  limit: number
+): Promise<void> {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return;
+
+  const emoji = percentage >= 100 ? "🚨" : percentage >= 80 ? "⚠️" : "💡";
+  const title =
+    percentage >= 100
+      ? `${emoji} Budget Exceeded: ${categoryName}`
+      : `${emoji} Budget Alert: ${categoryName}`;
+
+  const body =
+    percentage >= 100
+      ? `You have exceeded your ₹${limit.toLocaleString("en-IN")} budget for ${categoryName}.`
+      : `You've used ${Math.round(percentage)}% of your ${categoryName} budget. ₹${remaining.toLocaleString("en-IN")} remaining.`;
+
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        data: {
+          notificationType: "budget_alert",
+          deepLink: "/(tabs)/analytics?tab=budgets",
+          category: categoryName,
+          percentage,
+          remaining,
+          limit,
+        },
+        sound: true,
+        priority: "high",
+        channelId: "budget_alerts",
+      },
+      trigger: null,
+    });
+  } catch (e) {
+    console.warn("[Notifications] Budget alert failed:", e);
+  }
 }

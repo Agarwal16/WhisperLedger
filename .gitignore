@@ -47,3 +47,15 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Local generated folders and files
+android/
+*.apk
+*.log
+*.txt
+scratch/
+static-build/
+.metro-cache/
+.replit-artifact/
+expense-tracker/static-build/
+expense-tracker/scratch/

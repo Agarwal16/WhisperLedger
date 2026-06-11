@@ -7,8 +7,13 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
-    "android": "expo run:android",
-    "ios": "expo run:ios"
+    "expense-dev": "pnpm --dir expense-tracker run dev",
+    "expense-android": "pnpm --dir expense-tracker run android",
+    "expense-android:dev": "pnpm --dir expense-tracker run android:dev",
+    "expense-ios": "pnpm --dir expense-tracker run ios",
+    "expense-ios:dev": "pnpm --dir expense-tracker run ios:dev",
+    "android": "pnpm exec expo run:android",
+    "ios": "pnpm exec expo run:ios"
   },
   "private": true,
   "devDependencies": {
@@ -17,8 +22,14 @@
   },
   "dependencies": {
     "expo": "~54.0.33",
-    "expo-router": "^55.0.13",
+    "expo-router": "~6.0.17",
     "react": "19.1.0",
     "react-native": "0.81.5"
+  },
+  "pnpm": {
+    "overrides": {
+      "expo-modules-autolinking>commander": "7.2.0",
+      "balanced-match": "1.0.2"
+    }
   }
 }

@@ -1,5 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { safeHaptics } from "@/utils/haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
@@ -71,7 +72,18 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!user) return;
     const q = query(collection(db, `users/${user.uid}/notifications`), where("read", "==", false));
-    const unsub = onSnapshot(q, (snap) => setUnreadCount(snap.size));
+    const unsub = onSnapshot(q, {
+      next: (snap) => {
+        const unreadNotifs = snap.docs.map((d) => d.data() as any);
+        const filteredCount = unreadNotifs.filter(
+          (x) => x.notificationType !== "daily_reminder" && x.notificationType !== "budget_alert"
+        ).length;
+        setUnreadCount(filteredCount);
+      },
+      error: (err) => {
+        console.warn("⚠️ Unread notifications snapshot failed (likely permission-denied/offline):", err);
+      }
+    });
     return unsub;
   }, [user]);
 
@@ -79,7 +91,7 @@ export default function HomeScreen() {
     if (params.openAdd === "1" || params.openAdd === "true") {
       setEditExpense(null);
       setShowAdd(true);
-      router.replace("/(tabs)/index");
+      router.replace("/");
     }
   }, [params.openAdd]);
 
@@ -98,32 +110,39 @@ export default function HomeScreen() {
     },
     greeting: {
       fontSize: 14,
-      color: "rgba(255,255,255,0.75)",
+      color: colors.text === "#f8fafc" ? "rgba(255,255,255,0.75)" : "rgba(15, 23, 42, 0.6)",
       fontFamily: "Inter_400Regular",
     },
     headerTitle: {
       fontSize: 22,
       fontWeight: "700" as const,
       fontFamily: "Inter_700Bold",
-      color: "#fff",
+      color: colors.text === "#f8fafc" ? "#fff" : colors.foreground,
     },
     totalWrap: {
-      backgroundColor: "rgba(255,255,255,0.12)",
-      borderRadius: 16,
-      padding: 16,
+      backgroundColor: colors.text === "#f8fafc" ? "rgba(14, 17, 31, 0.75)" : "#ffffff",
+      borderRadius: 20,
+      padding: 18,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      borderWidth: 1,
+      borderColor: colors.text === "#f8fafc" ? "rgba(99, 102, 241, 0.3)" : colors.border,
+      shadowColor: colors.primary,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: colors.text === "#f8fafc" ? 0.1 : 0.06,
+      shadowRadius: 12,
+      elevation: 4,
     },
     totalLabel: {
       fontSize: 12,
-      color: "rgba(255,255,255,0.7)",
+      color: colors.text === "#f8fafc" ? "rgba(255,255,255,0.7)" : "rgba(15, 23, 42, 0.55)",
       fontFamily: "Inter_500Medium",
       letterSpacing: 0.4,
     },
     totalDate: {
       fontSize: 13,
-      color: "rgba(255,255,255,0.8)",
+      color: colors.text === "#f8fafc" ? "rgba(255,255,255,0.8)" : "rgba(15, 23, 42, 0.7)",
       fontFamily: "Inter_400Regular",
       marginTop: 2,
     },
@@ -131,20 +150,22 @@ export default function HomeScreen() {
       fontSize: 32,
       fontWeight: "700" as const,
       fontFamily: "Inter_700Bold",
-      color: "#fff",
+      color: colors.text === "#f8fafc" ? "#fff" : colors.foreground,
       marginTop: 4,
     },
     countBubble: {
-      backgroundColor: "rgba(255,255,255,0.2)",
+      backgroundColor: colors.text === "#f8fafc" ? "rgba(255,255,255,0.2)" : "rgba(79, 70, 229, 0.08)",
       borderRadius: 12,
       paddingHorizontal: 12,
       paddingVertical: 6,
+      borderWidth: colors.text === "#f8fafc" ? 0 : 1,
+      borderColor: "rgba(79, 70, 229, 0.15)",
     },
     countText: {
       fontSize: 14,
       fontWeight: "600" as const,
       fontFamily: "Inter_600SemiBold",
-      color: "#fff",
+      color: colors.text === "#f8fafc" ? "#fff" : colors.primary,
     },
     weekStrip: {
       backgroundColor: colors.card,
@@ -154,10 +175,11 @@ export default function HomeScreen() {
     },
     dayBtn: {
       alignItems: "center",
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 12,
-      marginHorizontal: 3,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderRadius: 14,
+      marginHorizontal: 4,
+      borderWidth: 1,
     },
     dayLabel: {
       fontSize: 10,
@@ -227,24 +249,25 @@ export default function HomeScreen() {
     fab: {
       position: "absolute",
       right: 20,
-      bottom: Platform.OS === "web" ? 34 + 84 : insets.bottom + 84,
+      bottom: Platform.OS === "web" ? 34 + 84 : Platform.select({ ios: 84 + 8, default: 64 + 8 }),
       width: 56,
       height: 56,
       borderRadius: 28,
-      backgroundColor: colors.primary,
       alignItems: "center",
       justifyContent: "center",
       shadowColor: colors.primary,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.4,
-      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.35,
+      shadowRadius: 10,
       elevation: 6,
     },
     notifyBtn: {
       width: 38,
       height: 38,
       borderRadius: 12,
-      backgroundColor: "rgba(255,255,255,0.2)",
+      backgroundColor: colors.text === "#f8fafc" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.03)",
+      borderWidth: 1,
+      borderColor: colors.text === "#f8fafc" ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)",
       alignItems: "center",
       justifyContent: "center",
     },
@@ -272,7 +295,10 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <LinearGradient colors={["#4f46e5", "#6d28d9"]} style={styles.gradHeader}>
+      <LinearGradient
+        colors={colors.text === "#f8fafc" ? ["#0B0D18", "#080A10"] : ["#E5E7EB", "#F3F4F6"]}
+        style={styles.gradHeader}
+      >
         <View style={styles.greetRow}>
           <View>
             <Text style={styles.greeting}>Good day, {firstName}</Text>
@@ -283,7 +309,7 @@ export default function HomeScreen() {
             activeOpacity={0.8}
             onPress={() => router.push("/notifications")}
           >
-            <Feather name="bell" size={20} color="#fff" />
+            <Feather name="bell" size={20} color={colors.text === "#f8fafc" ? "#fff" : colors.foreground} />
             {unreadCount > 0 && (
               <View style={styles.notifyBadge}>
                 <Text style={styles.notifyBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
@@ -319,10 +345,23 @@ export default function HomeScreen() {
                 key={iso}
                 style={[
                   styles.dayBtn,
-                  { backgroundColor: isSelected ? colors.primary : "transparent" },
+                  isSelected
+                    ? {
+                        backgroundColor: colors.primary,
+                        borderColor: colors.text === "#f8fafc" ? "rgba(255, 255, 255, 0.15)" : "rgba(99, 102, 241, 0.2)",
+                        shadowColor: colors.primary,
+                        shadowOffset: { width: 0, height: 4 },
+                        shadowOpacity: 0.18,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : {
+                        backgroundColor: colors.text === "#f8fafc" ? "rgba(255, 255, 255, 0.02)" : "rgba(0, 0, 0, 0.02)",
+                        borderColor: colors.border,
+                      },
                 ]}
-                onPress={() => { setSelectedDate(iso); Haptics.selectionAsync(); }}
-                activeOpacity={0.7}
+                onPress={() => { setSelectedDate(iso); safeHaptics.selectionAsync(); }}
+                activeOpacity={0.75}
               >
                 <Text
                   style={[
@@ -392,11 +431,24 @@ export default function HomeScreen() {
         onPress={() => {
           setEditExpense(null);
           setShowAdd(true);
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          safeHaptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         }}
-        activeOpacity={0.85}
+        activeOpacity={0.8}
       >
-        <Feather name="plus" size={28} color="#fff" />
+        <LinearGradient
+          colors={["#6366f1", "#a855f7"]}
+          style={{
+            width: "100%",
+            height: "100%",
+            borderRadius: 28,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+        >
+          <Feather name="plus" size={28} color="#fff" />
+        </LinearGradient>
       </TouchableOpacity>
 
       <AddExpenseModal
